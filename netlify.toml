@@ -1,0 +1,29 @@
+[build]
+  publish = "public"
+
+# Security headers for Netlify static hosting
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "microphone=(self), camera=()"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+# Optional API proxy: replace YOUR_BACKEND_URL with your persistent Node.js backend
+# (e.g. https://duo-chat-api.onrender.com or your VPS/Cloudflare Tunnel URL)
+# [[redirects]]
+#   from = "/api/*"
+#   to = "https://YOUR_BACKEND_URL/api/:splat"
+#   status = 200
+#   force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

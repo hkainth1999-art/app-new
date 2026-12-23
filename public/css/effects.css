@@ -1,0 +1,182 @@
+/* Lightweight CSS-only 3D effects, Neumorphism polish & glassmorphism */
+
+.glass {
+  background: var(--bg-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.neu-surface {
+  background: var(--bg-surface);
+  box-shadow: var(--neu-out);
+  border: 1px solid var(--border);
+}
+
+.neu-inset {
+  background: var(--bg-surface-2);
+  box-shadow: var(--neu-in);
+  border: 1px solid transparent;
+}
+
+.neu-btn {
+  background: var(--bg-surface);
+  box-shadow: var(--neu-sm);
+  border: 1px solid var(--border);
+  transition: transform var(--transition), box-shadow var(--transition);
+}
+
+.neu-btn:active {
+  box-shadow: var(--neu-in);
+  transform: scale(0.97);
+}
+
+.tilt-stage {
+  perspective: 950px;
+}
+
+.tilt-card {
+  transform-style: preserve-3d;
+  transition: transform 180ms ease-out, box-shadow 220ms ease-out;
+  will-change: transform;
+}
+
+/* Soft glowing aura behind login card */
+.login-view::before {
+  content: '';
+  position: fixed;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 26%, transparent), transparent 70%);
+  filter: blur(36px);
+  pointer-events: none;
+  z-index: 0;
+  animation: pulseAura 7s ease-in-out infinite alternate;
+}
+
+@keyframes pulseAura {
+  0% { transform: translate3d(-30px, -20px, 0) scale(0.95); }
+  100% { transform: translate3d(30px, 20px, 0) scale(1.1); }
+}
+
+/* Floating 3D background particles (GPU-composited translate3d only) */
+.particles-bg {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.particle {
+  position: absolute;
+  bottom: -40px;
+  opacity: 0.24;
+  font-size: 18px;
+  will-change: transform;
+  animation: floatUp3d 14s linear infinite;
+}
+
+.particle:nth-child(2) { left: 16%; animation-duration: 17s; animation-delay: -3s; font-size: 14px; }
+.particle:nth-child(3) { left: 34%; animation-duration: 13s; animation-delay: -7s; font-size: 22px; }
+.particle:nth-child(4) { left: 54%; animation-duration: 19s; animation-delay: -5s; font-size: 15px; }
+.particle:nth-child(5) { left: 72%; animation-duration: 15s; animation-delay: -9s; font-size: 20px; }
+.particle:nth-child(6) { left: 88%; animation-duration: 16s; animation-delay: -2s; font-size: 16px; }
+
+@keyframes floatUp3d {
+  0% {
+    transform: translate3d(0, 0, 0) rotateY(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.28;
+  }
+  85% {
+    opacity: 0.28;
+  }
+  100% {
+    transform: translate3d(24px, -110vh, 40px) rotateY(360deg);
+    opacity: 0;
+  }
+}
+
+/* Miss You burst hearts */
+.heart-burst {
+  position: fixed;
+  bottom: 70px;
+  left: 50%;
+  font-size: 24px;
+  pointer-events: none;
+  z-index: 60;
+  will-change: transform, opacity;
+  animation: burstUp 1.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes burstUp {
+  0% {
+    transform: translate3d(var(--bx, 0px), 0, 0) scale(0.6);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--bx, 0px), -220px, 30px) scale(1.35);
+    opacity: 0;
+  }
+}
+
+/* Wallpapers */
+[data-wallpaper='hearts'] .messages-wrap {
+  background-image: radial-gradient(var(--accent-soft) 1.5px, transparent 1.5px);
+  background-size: 28px 28px;
+}
+
+[data-wallpaper='aurora'] .messages-wrap {
+  background-image:
+    radial-gradient(circle at 15% 20%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 45%),
+    radial-gradient(circle at 85% 80%, rgba(124, 58, 237, 0.1), transparent 45%);
+}
+
+[data-wallpaper='dots'] .messages-wrap {
+  background-image: radial-gradient(var(--text-muted) 1px, transparent 1px);
+  background-size: 22px 22px;
+  opacity: 0.98;
+}
+
+[data-wallpaper='sunset'] .messages-wrap {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 8%, transparent),
+    rgba(249, 115, 22, 0.06) 55%,
+    transparent
+  );
+}
+
+/* Respect reduced motion and Lite mode */
+@media (prefers-reduced-motion: reduce) {
+  .particles-bg, .login-view::before { display: none !important; }
+  .tilt-card { transform: none !important; transition: none !important; }
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+.lite-mode .particles-bg,
+.lite-mode .login-view::before {
+  display: none !important;
+}
+
+.lite-mode .glass {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--bg-surface) !important;
+}
+
+.lite-mode .neu-surface,
+.lite-mode .neu-btn,
+.lite-mode .neu-inset,
+.lite-mode .msg-bubble,
+.lite-mode .card-box {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+}
+
+.lite-mode .tilt-card {
+  transform: none !important;
+  transition: none !important;
+}

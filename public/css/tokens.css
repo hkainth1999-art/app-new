@@ -1,0 +1,57 @@
+:root {
+  --accent: #e11d48;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-grad: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #7c3aed));
+
+  --bg-app: #e9eef5;
+  --bg-surface: #eef2f8;
+  --bg-surface-2: #e3e9f2;
+  --bg-glass: rgba(238, 242, 248, 0.82);
+  --bg-bubble-in: #eef2f8;
+  --bg-bubble-out: var(--accent-grad);
+
+  /* Neumorphic Soft UI Shadows (Light) */
+  --neu-out: 7px 7px 15px rgba(163, 177, 198, 0.55), -7px -7px 15px rgba(255, 255, 255, 0.88);
+  --neu-sm: 4px 4px 9px rgba(163, 177, 198, 0.5), -4px -4px 9px rgba(255, 255, 255, 0.85);
+  --neu-in: inset 3px 3px 7px rgba(163, 177, 198, 0.55), inset -3px -3px 7px rgba(255, 255, 255, 0.85);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-on-accent: #ffffff;
+
+  --border: rgba(255, 255, 255, 0.55);
+  --shadow-sm: var(--neu-sm);
+  --shadow-md: var(--neu-out);
+  --shadow-lg: 14px 14px 32px rgba(163, 177, 198, 0.65), -14px -14px 32px rgba(255, 255, 255, 0.92);
+
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 26px;
+  --transition: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+[data-theme='dark'] {
+  --bg-app: #141b2d;
+  --bg-surface: #182034;
+  --bg-surface-2: #121828;
+  --bg-glass: rgba(24, 32, 52, 0.84);
+  --bg-bubble-in: #1c253b;
+
+  /* Neumorphic Soft UI Shadows (Dark) */
+  --neu-out: 7px 7px 16px rgba(6, 9, 18, 0.72), -6px -6px 14px rgba(38, 50, 82, 0.35);
+  --neu-sm: 4px 4px 10px rgba(6, 9, 18, 0.65), -3px -3px 8px rgba(38, 50, 82, 0.32);
+  --neu-in: inset 3px 3px 7px rgba(6, 9, 18, 0.72), inset -3px -3px 7px rgba(38, 50, 82, 0.3);
+
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+
+  --border: rgba(255, 255, 255, 0.06);
+  --shadow-sm: var(--neu-sm);
+  --shadow-md: var(--neu-out);
+  --shadow-lg: 14px 14px 34px rgba(5, 7, 15, 0.82), -10px -10px 26px rgba(42, 55, 90, 0.3);
+}
