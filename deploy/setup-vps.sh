@@ -1,20 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Turnkey Ubuntu/Debian VPS setup script for Duo Private Chat
-# Usage: sudo bash deploy/setup-vps.sh chat.yourdomain.com
+# Turnkey Ubuntu/Debian VPS setup script for Duo Private Chat (No Nginx, No PM2)
+# Uses Node.js native HTTPS with an auto-generated self-signed certificate + systemd.
+# Usage: sudo bash deploy/setup-vps.sh [domain] [port]
 
-DOMAIN="${1:-}"
+DOMAIN="${1:-chat.siliconhost.info}"
+PORT="${2:-3000}"
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VPS_IP="$(curl -4 -s https://ifconfig.me || echo '127.0.0.1')"
 
-if [[ -z "$DOMAIN" ]]; then
-  echo "Usage: sudo bash deploy/setup-vps.sh <your-domain.com>"
-  exit 1
-fi
-
-echo "==> Installing system packages (curl, nginx, certbot)..."
+echo "==> Installing system packages (curl, openssl, ufw)..."
 apt-get update -y
-apt-get install -y curl nginx certbot python3-certbot-nginx ufw
+apt-get install -y curl openssl ufw
 
 if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | cut -d. -f1 | tr -d v)" -lt 22 ]]; then
   echo "==> Installing Node.js 24..."
@@ -22,69 +20,79 @@ if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | cut -d. -f1 | tr -d v)" 
   apt-get install -y nodejs
 fi
 
-if ! command -v pm2 >/dev/null 2>&1; then
-  echo "==> Installing PM2..."
-  npm install -g pm2
-fi
-
 cd "$APP_DIR"
 echo "==> Installing production Node dependencies..."
 npm ci --omit=dev
 
-if [[ ! -f .env ]]; then
-  echo "==> Creating .env from .env.example with fresh encryption key..."
-  cp .env.example .env
+echo "==> Generating self-signed TLS certificate for ${DOMAIN} and ${VPS_IP}..."
+mkdir -p "$APP_DIR/certs"
+openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 365 \
+  -keyout "$APP_DIR/certs/key.pem" \
+  -out "$APP_DIR/certs/cert.pem" \
+  -subj "/CN=${DOMAIN}" \
+  -addext "subjectAltName=DNS:${DOMAIN},IP:${VPS_IP}"
+
+if [[ ! -f "$APP_DIR/.env" ]]; then
+  echo "==> Creating .env with fresh encryption key..."
   ENC_KEY="$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")"
-  sed -i "s/^NODE_ENV=.*/NODE_ENV=production/" .env
-  sed -i "s|^ALLOWED_ORIGIN=.*|ALLOWED_ORIGIN=https://${DOMAIN}|" .env
-  sed -i "s/^TRUST_PROXY=.*/TRUST_PROXY=true/" .env
-  sed -i "s/^FORCE_HTTPS=.*/FORCE_HTTPS=true/" .env
-  sed -i "s/^MESSAGE_ENCRYPTION_KEY=.*/MESSAGE_ENCRYPTION_KEY=${ENC_KEY}/" .env
-  echo "IMPORTANT: Edit $APP_DIR/.env to set USER1_PASSWORD and USER2_PASSWORD, then re-run: npm run seed"
+  cat > "$APP_DIR/.env" <<EOF
+PORT=${PORT}
+NODE_ENV=production
+ALLOWED_ORIGIN=https://${VPS_IP}:${PORT},https://${DOMAIN}:${PORT},https://${DOMAIN}
+TRUST_PROXY=false
+FORCE_HTTPS=true
+SSL_KEY_PATH=${APP_DIR}/certs/key.pem
+SSL_CERT_PATH=${APP_DIR}/certs/cert.pem
+
+DB_PATH=${APP_DIR}/data/chat.db
+UPLOAD_DIR=${APP_DIR}/uploads
+MAX_UPLOAD_MB=25
+
+SESSION_IDLE_TIMEOUT_MS=1800000
+MESSAGE_ENCRYPTION_KEY=${ENC_KEY}
+
+USER1_USERNAME=alex
+USER1_DISPLAY_NAME=Alex
+USER1_PASSWORD=ChangeMe123!
+
+USER2_USERNAME=sam
+USER2_DISPLAY_NAME=Sam
+USER2_PASSWORD=ChangeMe456!
+EOF
 fi
 
-mkdir -p data uploads
+mkdir -p "$APP_DIR/data" "$APP_DIR/uploads"
 npm run seed
 
-echo "==> Configuring temporary HTTP Nginx block for ${DOMAIN} (for Certbot)..."
-cat > /etc/nginx/sites-available/duo-chat <<EOF
-server {
-    listen 80;
-    server_name ${DOMAIN};
-
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-    }
-}
-EOF
-ln -sf /etc/nginx/sites-available/duo-chat /etc/nginx/sites-enabled/duo-chat
-rm -f /etc/nginx/sites-enabled/default
-nginx -t && systemctl reload nginx
-
-echo "==> Configuring UFW firewall (SSH, HTTP, HTTPS)..."
+echo "==> Opening SSH and port ${PORT}/tcp in UFW firewall..."
 ufw allow OpenSSH
-ufw allow 'Nginx Full'
+ufw allow "${PORT}/tcp"
 ufw --force enable
 
-echo "==> Starting app with PM2..."
-pm2 start "$APP_DIR/ecosystem.config.cjs" || pm2 restart duo-chat
-pm2 save
-pm2 startup systemd -u root --hp /root || true
+echo "==> Creating systemd service (duo-chat.service)..."
+cat > /etc/systemd/system/duo-chat.service <<EOF
+[Unit]
+Description=Duo Private Chat PWA
+After=network.target
 
-echo "==> Obtaining Let's Encrypt TLS certificate..."
-if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "admin@${DOMAIN}"; then
-  echo "==> Applying hardened HTTPS Nginx config..."
-  sed "s/chat.yourdomain.com/${DOMAIN}/g" "$APP_DIR/nginx.conf" > /etc/nginx/sites-available/duo-chat
-  nginx -t && systemctl reload nginx
-  echo "==> Done! Duo Chat is live at https://${DOMAIN}"
-else
-  echo "WARNING: Certbot failed (check DNS A record for ${DOMAIN} -> 18.184.142.69, and AWS Security Group ports 80 & 443)."
-  echo "HTTP fallback is active at http://${DOMAIN}"
-fi
+[Service]
+Type=simple
+WorkingDirectory=${APP_DIR}
+ExecStart=$(command -v node) ${APP_DIR}/src/server.js
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable duo-chat
+systemctl restart duo-chat
+
+echo ""
+echo "==> Done! Duo Chat is running over HTTPS."
+echo "    Open: https://${VPS_IP}:${PORT}  (or https://${DOMAIN}:${PORT})"
+echo "    To change user passwords: nano ${APP_DIR}/.env && cd ${APP_DIR} && npm run seed && systemctl restart duo-chat"
+echo "    To view logs: journalctl -u duo-chat -f"
