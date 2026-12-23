@@ -46,10 +46,27 @@ fi
 mkdir -p data uploads
 npm run seed
 
-echo "==> Configuring Nginx for ${DOMAIN}..."
-sed "s/chat.yourdomain.com/${DOMAIN}/g" "$APP_DIR/nginx.conf" > /etc/nginx/sites-available/duo-chat
+echo "==> Configuring temporary HTTP Nginx block for ${DOMAIN} (for Certbot)..."
+cat > /etc/nginx/sites-available/duo-chat <<EOF
+server {
+    listen 80;
+    server_name ${DOMAIN};
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+}
+EOF
 ln -sf /etc/nginx/sites-available/duo-chat /etc/nginx/sites-enabled/duo-chat
 rm -f /etc/nginx/sites-enabled/default
+nginx -t && systemctl reload nginx
 
 echo "==> Configuring UFW firewall (SSH, HTTP, HTTPS)..."
 ufw allow OpenSSH
@@ -57,14 +74,17 @@ ufw allow 'Nginx Full'
 ufw --force enable
 
 echo "==> Starting app with PM2..."
-pm2 start "$APP_DIR/ecosystem.config.cjs"
+pm2 start "$APP_DIR/ecosystem.config.cjs" || pm2 restart duo-chat
 pm2 save
 pm2 startup systemd -u root --hp /root || true
 
 echo "==> Obtaining Let's Encrypt TLS certificate..."
-certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "admin@${DOMAIN}" || {
-  echo "Certbot could not run automatically (check DNS A record for ${DOMAIN}). Run: sudo certbot --nginx -d ${DOMAIN}"
-}
-
-nginx -t && systemctl reload nginx
-echo "==> Done! Duo Chat is ready at https://${DOMAIN}"
+if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "admin@${DOMAIN}"; then
+  echo "==> Applying hardened HTTPS Nginx config..."
+  sed "s/chat.yourdomain.com/${DOMAIN}/g" "$APP_DIR/nginx.conf" > /etc/nginx/sites-available/duo-chat
+  nginx -t && systemctl reload nginx
+  echo "==> Done! Duo Chat is live at https://${DOMAIN}"
+else
+  echo "WARNING: Certbot failed (check DNS A record for ${DOMAIN} -> 18.184.142.69, and AWS Security Group ports 80 & 443)."
+  echo "HTTP fallback is active at http://${DOMAIN}"
+fi
