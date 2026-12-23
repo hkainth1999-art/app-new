@@ -16,6 +16,8 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((v) => v === 'true' || v === '1'),
+  SSL_KEY_PATH: z.string().optional().default(''),
+  SSL_CERT_PATH: z.string().optional().default(''),
   DB_PATH: z.string().default('./data/chat.db'),
   UPLOAD_DIR: z.string().default('./uploads'),
   MAX_UPLOAD_MB: z.coerce.number().min(1).max(100).default(25),

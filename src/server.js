@@ -1,4 +1,6 @@
 import http from 'node:http';
+import https from 'node:https';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -35,7 +37,16 @@ export function createApp(customConfig = null, options = {}) {
   const db = initDb(config.DB_PATH);
 
   const app = express();
-  const server = http.createServer(app);
+  const useHttps = Boolean(config.SSL_KEY_PATH && config.SSL_CERT_PATH);
+  const server = useHttps
+    ? https.createServer(
+        {
+          key: fs.readFileSync(path.resolve(config.SSL_KEY_PATH)),
+          cert: fs.readFileSync(path.resolve(config.SSL_CERT_PATH))
+        },
+        app
+      )
+    : http.createServer(app);
 
   if (config.TRUST_PROXY) {
     app.set('trust proxy', 1);
@@ -138,8 +149,9 @@ export function createApp(customConfig = null, options = {}) {
 const isDirectRun = process.argv[1] && process.argv[1].endsWith('server.js');
 if (isDirectRun) {
   const instance = createApp();
+  const proto = instance.config.SSL_KEY_PATH && instance.config.SSL_CERT_PATH ? 'https' : 'http';
   instance.server.listen(instance.config.PORT, '0.0.0.0', () => {
-    logger.info(`Duo Private Chat listening on http://0.0.0.0:${instance.config.PORT}`);
+    logger.info(`Duo Private Chat listening on ${proto}://0.0.0.0:${instance.config.PORT}`);
   });
 
   process.on('SIGINT', () => {
