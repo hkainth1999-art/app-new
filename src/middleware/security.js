@@ -44,6 +44,14 @@ export function createCorsMiddleware(config) {
       // Allow same-origin requests (no Origin header, e.g. curl/native/same-host)
       if (!origin) return callback(null, true);
       if (allowedOrigins.includes(origin)) return callback(null, true);
+      // Support wildcard subdomain entries like https://*.trycloudflare.com
+      const matchedWildcard = allowedOrigins.some((pattern) => {
+        if (!pattern.includes('*.')) return false;
+        const suffix = pattern.replace('https://*.', '').replace('http://*.', '');
+        const proto = pattern.startsWith('https://') ? 'https://' : 'http://';
+        return origin.startsWith(proto) && origin.endsWith(`.${suffix}`);
+      });
+      if (matchedWildcard) return callback(null, true);
       return callback(new Error('CORS origin not allowed'));
     },
     credentials: true,

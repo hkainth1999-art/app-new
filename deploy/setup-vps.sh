@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Turnkey Ubuntu/Debian VPS setup script for Duo Private Chat (No Nginx, No PM2)
-# Uses Node.js native HTTPS with an auto-generated self-signed certificate + systemd.
-# Usage: sudo bash deploy/setup-vps.sh [domain] [port]
+# Turnkey Ubuntu/Debian VPS setup with Cloudflare Tunnel (No Nginx, No PM2, No open ports needed)
+# Usage:
+#   Quick free HTTPS tunnel:  sudo bash deploy/setup-vps.sh
+#   Named tunnel (own domain): sudo bash deploy/setup-vps.sh <TUNNEL_TOKEN> <YOUR_DOMAIN>
 
-DOMAIN="${1:-chat.siliconhost.info}"
-PORT="${2:-3000}"
+TUNNEL_TOKEN="${1:-}"
+DOMAIN="${2:-}"
+PORT=3000
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VPS_IP="$(curl -4 -s https://ifconfig.me || echo '127.0.0.1')"
 
-echo "==> Installing system packages (curl, openssl, ufw)..."
+echo "==> Installing system packages (curl, ca-certificates)..."
 apt-get update -y
-apt-get install -y curl openssl ufw
+apt-get install -y curl ca-certificates
 
 if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | cut -d. -f1 | tr -d v)" -lt 22 ]]; then
   echo "==> Installing Node.js 24..."
@@ -20,29 +21,32 @@ if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | cut -d. -f1 | tr -d v)" 
   apt-get install -y nodejs
 fi
 
+if ! command -v cloudflared >/dev/null 2>&1; then
+  echo "==> Installing cloudflared..."
+  ARCH="$(dpkg --print-architecture)"
+  curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${ARCH}.deb" -o /tmp/cloudflared.deb
+  dpkg -i /tmp/cloudflared.deb
+  rm -f /tmp/cloudflared.deb
+fi
+
 cd "$APP_DIR"
 echo "==> Installing production Node dependencies..."
 npm ci --omit=dev
 
-echo "==> Generating self-signed TLS certificate for ${DOMAIN} and ${VPS_IP}..."
-mkdir -p "$APP_DIR/certs"
-openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 365 \
-  -keyout "$APP_DIR/certs/key.pem" \
-  -out "$APP_DIR/certs/cert.pem" \
-  -subj "/CN=${DOMAIN}" \
-  -addext "subjectAltName=DNS:${DOMAIN},IP:${VPS_IP}"
+if [[ -n "$DOMAIN" ]]; then
+  ORIGINS="https://${DOMAIN}"
+else
+  ORIGINS="https://*.trycloudflare.com"
+fi
 
-if [[ ! -f "$APP_DIR/.env" ]]; then
-  echo "==> Creating .env with fresh encryption key..."
-  ENC_KEY="$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")"
-  cat > "$APP_DIR/.env" <<EOF
+echo "==> Writing .env for Cloudflare Tunnel..."
+ENC_KEY="$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")"
+cat > "$APP_DIR/.env" <<EOF
 PORT=${PORT}
 NODE_ENV=production
-ALLOWED_ORIGIN=https://${VPS_IP}:${PORT},https://${DOMAIN}:${PORT},https://${DOMAIN}
-TRUST_PROXY=false
+ALLOWED_ORIGIN=${ORIGINS}
+TRUST_PROXY=true
 FORCE_HTTPS=true
-SSL_KEY_PATH=${APP_DIR}/certs/key.pem
-SSL_CERT_PATH=${APP_DIR}/certs/cert.pem
 
 DB_PATH=${APP_DIR}/data/chat.db
 UPLOAD_DIR=${APP_DIR}/uploads
@@ -51,25 +55,19 @@ MAX_UPLOAD_MB=25
 SESSION_IDLE_TIMEOUT_MS=1800000
 MESSAGE_ENCRYPTION_KEY=${ENC_KEY}
 
-USER1_USERNAME=Aryan
-USER1_DISPLAY_NAME=Aryan
-USER1_PASSWORD=aryan99
+USER1_USERNAME=alex
+USER1_DISPLAY_NAME=Alex
+USER1_PASSWORD=ChangeMe123!
 
-USER2_USERNAME=Baby
-USER2_DISPLAY_NAME=Babu
-USER2_PASSWORD=babu11
+USER2_USERNAME=sam
+USER2_DISPLAY_NAME=Sam
+USER2_PASSWORD=ChangeMe456!
 EOF
-fi
 
 mkdir -p "$APP_DIR/data" "$APP_DIR/uploads"
 npm run seed
 
-echo "==> Opening SSH and port ${PORT}/tcp in UFW firewall..."
-ufw allow OpenSSH
-ufw allow "${PORT}/tcp"
-ufw --force enable
-
-echo "==> Creating systemd service (duo-chat.service)..."
+echo "==> Creating systemd service for Duo Chat (duo-chat.service)..."
 cat > /etc/systemd/system/duo-chat.service <<EOF
 [Unit]
 Description=Duo Private Chat PWA
@@ -91,8 +89,36 @@ systemctl daemon-reload
 systemctl enable duo-chat
 systemctl restart duo-chat
 
-echo ""
-echo "==> Done! Duo Chat is running over HTTPS."
-echo "    Open: https://${VPS_IP}:${PORT}  (or https://${DOMAIN}:${PORT})"
+echo "==> Configuring Cloudflare Tunnel..."
+if [[ -n "$TUNNEL_TOKEN" ]]; then
+  cloudflared service uninstall >/dev/null 2>&1 || true
+  cloudflared service install "$TUNNEL_TOKEN"
+  echo "==> Named Cloudflare Tunnel installed! Your app is live at https://${DOMAIN}"
+else
+  cat > /etc/systemd/system/duo-tunnel.service <<EOF
+[Unit]
+Description=Cloudflare Quick Tunnel for Duo Chat
+After=network.target duo-chat.service
+
+[Service]
+Type=simple
+ExecStart=$(command -v cloudflared) tunnel --no-autoupdate --url http://127.0.0.1:${PORT}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable duo-tunnel
+  systemctl restart duo-tunnel
+
+  echo "==> Waiting for Cloudflare Quick Tunnel URL..."
+  sleep 4
+  TUNNEL_URL="$(journalctl -u duo-tunnel -n 50 --no-pager | grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' | tail -n 1 || true)"
+  echo ""
+  echo "==> Done! Duo Chat is live over HTTPS via Cloudflare Tunnel:"
+  echo "    ${TUNNEL_URL:-Run: journalctl -u duo-tunnel -n 30 --no-pager | grep trycloudflare}"
+fi
+
 echo "    To change user passwords: nano ${APP_DIR}/.env && cd ${APP_DIR} && npm run seed && systemctl restart duo-chat"
-echo "    To view logs: journalctl -u duo-chat -f"
